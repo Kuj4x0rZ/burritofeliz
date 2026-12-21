@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="leaderboard-url" content="https://burritofeliz.vercel.app/api/scores">
 <meta name="theme-color" content="#193a32">
 <title>Aventuras del Burrito</title>
 <style>
@@ -22,6 +23,11 @@ button,input{font:inherit;border:0;border-radius:12px;padding:12px 18px;min-heig
 button{color:#30200e;background:#ffc85a;cursor:pointer}
 input{width:100%;margin:6px 0 10px;color:#193a32;background:#fff4d8}
 .record{font-size:.875rem;color:#ffe0a2}
+#globalRanking{margin-top:16px;border-top:1px solid #ffffff36;padding-top:12px}
+#globalRanking h2{font:800 16px system-ui,sans-serif}
+#ranking{display:table;margin:8px auto;padding-left:22px;text-align:left;font-size:.875rem}
+#rankingStatus:empty,#submitStatus:empty{display:none}
+button:disabled{opacity:.6;cursor:wait}
 </style>
 </head>
 <body>
@@ -35,6 +41,11 @@ input{width:100%;margin:6px 0 10px;color:#193a32;background:#fff4d8}
     <p>El burrito corre solo. Toca para saltar.</p>
     <button id="play">Jugar</button>
     <p id="startRecord" class="record"></p>
+    <div id="globalRanking" hidden>
+      <h2>Clasificación global</h2>
+      <ol id="ranking"></ol>
+      <p class="record" id="rankingStatus" role="status">Cargando puntuaciones…</p>
+    </div>
   </div>
 </section>
 <section id="end" class="panel" hidden>
@@ -44,8 +55,9 @@ input{width:100%;margin:6px 0 10px;color:#193a32;background:#fff4d8}
     <form id="recordForm" hidden>
       <label for="name">Tu nombre</label>
       <input id="name" maxlength="24" autocomplete="nickname" required>
-      <button>Guardar puntuación</button>
+      <button id="saveScore">Guardar puntuación</button>
     </form>
+    <p id="submitStatus" class="record" role="status"></p>
     <p id="endRecord" class="record" aria-live="polite"></p>
     <button id="retry">Volver a jugar</button>
     <button id="menu">Menú</button>
@@ -154,6 +166,35 @@ function readRecord(key) {
 }
 
 let record = readRecord(storageKey);
+const scoresUrl = document.querySelector('meta[name="leaderboard-url"]').content;
+let scores = [];
+let submissionId;
+let rankingRequest = 0;
+
+function showRanking(message = "") {
+  const list = byId("ranking");
+  list.replaceChildren(...scores.slice(0, 5).map(({name, score}) => {
+    const item = document.createElement("li");
+    item.textContent = name + " · " + score.toLocaleString("es") + " pts";
+    return item;
+  }));
+  byId("rankingStatus").textContent = message || (scores.length ? "" : "Aún no hay puntuaciones.");
+}
+
+async function refreshRanking() {
+  if (!scoresUrl) return;
+  const request = ++rankingRequest;
+  try {
+    const response = await fetch(scoresUrl, {cache: "no-store"});
+    if (!response.ok) throw new Error("Marcador no disponible");
+    const updated = await response.json();
+    if (request !== rankingRequest) return;
+    scores = updated;
+    showRanking();
+  } catch {
+    if (request === rankingRequest) showRanking("El marcador no está disponible en este momento.");
+  }
+}
 let ground, furthest, particles;
 
 let state = "start";
@@ -224,6 +265,8 @@ function updateHud() {
 
 function end() {
   state = "end";
+  submissionId = scoresUrl ? crypto.randomUUID() : null;
+  byId("submitStatus").textContent = "";
   points += Math.floor((furthest - 65) / 10);
   updateHud();
   byId("result").textContent = "¡Fin de la carrera!";
@@ -234,22 +277,49 @@ function end() {
   byId("end").hidden = false;
 }
 
-byId("recordForm").addEventListener("submit", event => {
+byId("recordForm").addEventListener("submit", async event => {
   event.preventDefault();
+  const form = event.currentTarget;
   const name = byId("name").value.trim();
-  if (!name || state !== "end" || event.currentTarget.hidden) return;
+  if (!name || state !== "end" || form.hidden) return;
+  if (scoresUrl && !/^[\p{L}\p{M}\p{N} _.'-]{1,24}$/u.test(name)) {
+    byId("submitStatus").textContent = "Escribe un nombre con letras, números o espacios.";
+    return;
+  }
   if (!record || points > record.score) {
     record = {name, score: points};
     try {
       localStorage.setItem(storageKey, JSON.stringify(record));
     } catch {
-      event.currentTarget.hidden = true;
-      byId("endRecord").textContent = `Récord de esta partida · ${name} · ${points} pts. El navegador no permitió guardarlo.`;
-      return;
+      byId("submitStatus").textContent = "El navegador no pudo guardar el récord personal.";
     }
   }
   showRecord(byId("endRecord"));
-  event.currentTarget.hidden = true;
+
+  if (scoresUrl) {
+    const controls = [byId("saveScore"), byId("retry"), byId("menu")];
+    controls.forEach(button => { button.disabled = true; });
+    byId("submitStatus").textContent = "Enviando puntuación…";
+    try {
+      const response = await fetch(scoresUrl, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: submissionId, name, score: points}),
+        signal: AbortSignal.timeout(12000)
+      });
+      if (!response.ok) throw new Error("No se pudo enviar");
+      scores = await response.json();
+      rankingRequest++;
+      showRanking();
+      byId("submitStatus").textContent = "Puntuación enviada al marcador global.";
+    } catch {
+      byId("submitStatus").textContent = "No se pudo enviar al marcador global. Puedes reintentar.";
+      return;
+    } finally {
+      controls.forEach(button => { button.disabled = false; });
+    }
+  }
+  form.hidden = true;
 });
 
 function burst(kind, x, y, count) {
@@ -648,8 +718,16 @@ byId("menu").addEventListener("click", () => {
   byId("hud").hidden = true;
   showRecord(byId("startRecord"));
   byId("start").hidden = false;
+  refreshRanking();
 });
 showRecord(byId("startRecord"));
+if (scoresUrl) {
+  byId("globalRanking").hidden = false;
+  refreshRanking();
+  setInterval(() => {
+    if (state === "start" && !document.hidden) refreshRanking();
+  }, 30000);
+}
 reset();
 resize();
 requestAnimationFrame(frame);
