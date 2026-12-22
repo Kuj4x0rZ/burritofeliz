@@ -52,6 +52,7 @@ button:disabled{opacity:.6;cursor:wait}
   .runner-option img{height:30px}
   #globalRanking{margin-top:8px;padding-top:7px}
 }
+#result{color:#ffd071;text-shadow:0 2px #543623}
 </style>
 </head>
 <body>
@@ -108,6 +109,7 @@ button:disabled{opacity:.6;cursor:wait}
 <section id="end" class="panel" hidden>
   <div class="card">
     <h2 id="result"></h2>
+    <p class="record">Te has quedado sin vidas.</p>
     <p id="total"></p>
     <form id="recordForm" hidden>
       <label for="name">Tu nombre</label>
@@ -584,7 +586,7 @@ function end() {
   byId("submitStatus").textContent = "";
   points += Math.floor((furthest - 65) / 10);
   updateHud();
-  byId("result").textContent = "¡Fin de la carrera!";
+  byId("result").textContent = "Game Over";
   byId("total").textContent = `${points.toLocaleString("es")} puntos`;
   byId("recordForm").reset();
   byId("recordForm").hidden = false;
