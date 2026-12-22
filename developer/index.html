@@ -618,6 +618,33 @@ function hurt(fell) {
   player.grounded = false;
 }
 
+const boarWarning = .26;
+const boarDash = .24;
+const boarRecovery = .62;
+
+function moveBoar(enemy, pace) {
+  const patrol = enemy.base + Math.sin(elapsed * enemy.pace + enemy.base) * enemy.range;
+  const ahead = patrol - player.x;
+  if (enemy.chargeAt == null && ahead > 65 && ahead < 62 + 79 * pace &&
+      Math.abs(enemy.y - player.y) < 70) {
+    enemy.chargeAt = elapsed;
+    enemy.chargeX = patrol;
+    burst("landing", patrol + 10, enemy.y - 2, 4);
+  }
+  const age = elapsed - (enemy.chargeAt ?? -Infinity);
+  if (age < boarWarning) {
+    enemy.x = enemy.chargeX;
+  } else if (age < boarWarning + boarDash) {
+    const t = (age - boarWarning) / boarDash;
+    enemy.x = enemy.chargeX - 56 * t * (2 - t);
+  } else if (age < boarWarning + boarDash + boarRecovery) {
+    const t = (age - boarWarning - boarDash) / boarRecovery;
+    enemy.x = (enemy.chargeX - 56) * (1 - t) + patrol * t;
+  } else {
+    enemy.x = patrol;
+  }
+}
+
 function step(dt, pace = speedMultiplier()) {
   const motionDt = dt * pace;
   elapsed += dt;
@@ -694,8 +721,9 @@ function step(dt, pace = speedMultiplier()) {
   }
 
   for (const enemy of enemies) {
-    enemy.x = enemy.base + Math.sin(elapsed * enemy.pace + enemy.base) * enemy.range;
-    if (enemy.gone || Math.abs(enemy.x - player.x) > 25) continue;
+    if (enemy.gone) continue;
+    moveBoar(enemy, pace);
+    if (Math.abs(enemy.x - player.x) > 25) continue;
     if (player.vy > 0 && oldY <= enemy.y - 21 && player.y >= enemy.y - 21) {
       enemy.gone = true;
       enemy.stomped = elapsed;
@@ -1371,13 +1399,17 @@ function drawBoar(enemy) {
   if (enemy.gone && age > .28) return;
   const phase = elapsed * enemy.pace + enemy.base;
   const direction = player.x < enemy.x ? 1 : -1;
-  const gait = elapsed * 13 + enemy.base;
-  const bob = Math.sin(gait * 2) * 1.4;
+  const chargeAge = elapsed - (enemy.chargeAt ?? -Infinity);
+  const warning = !enemy.gone && chargeAge < boarWarning;
+  const charging = !enemy.gone && chargeAge >= boarWarning && chargeAge < boarWarning + boarDash;
+  const gait = elapsed * (charging ? 24 : 13) + enemy.base;
+  const bob = warning ? 0 : Math.sin(gait * 2) * 1.4;
   ellipse(enemy.x, enemy.y + 1, 24, 3, "#2c251649");
   ctx.save();
   ctx.translate(enemy.x, enemy.y + bob - (enemy.gone ? age * 45 : 0));
   ctx.scale(direction * (enemy.gone ? 1 + age : 1), enemy.gone ? Math.max(.25, 1 - age * 3) : 1);
-  ctx.rotate(enemy.gone ? age * 4 : Math.cos(phase) * .025);
+  ctx.rotate(enemy.gone ? age * 4 : warning ? -.14 : charging ? -.08 : Math.cos(phase) * .025);
+  if (warning) ctx.scale(1.05, .86);
   if (boarArt?.complete && boarArt.naturalWidth) {
     const width = 64;
     const height = width * boarArt.naturalHeight / boarArt.naturalWidth;
