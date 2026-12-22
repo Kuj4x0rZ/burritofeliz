@@ -36,6 +36,22 @@ button:disabled{opacity:.6;cursor:wait}
 .runner-option:has(input:focus-visible){outline:2px solid #fff4d8;outline-offset:3px}
 .runner-option input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;opacity:0;cursor:pointer}
 .runner-option img{height:42px;width:100%;object-fit:contain;pointer-events:none}
+.panel{
+  place-items:safe center;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right))
+    max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+}
+#hud{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
+@media (orientation:landscape) and (max-height:520px){
+  .card{width:min(100%,560px);padding:12px 16px}
+  .card h1,.card h2{font-size:clamp(23px,6dvh,34px)}
+  .card p{margin:7px 0}
+  .runners{margin:6px 0 10px}
+  .runner-options{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin-top:4px}
+  .runner-option{padding:4px 2px;gap:2px;font-size:.74rem;overflow-wrap:anywhere}
+  .runner-option img{height:30px}
+  #globalRanking{margin-top:8px;padding-top:7px}
+}
 </style>
 </head>
 <body>
@@ -114,10 +130,10 @@ const canvas = document.querySelector("canvas");
 const ctx = canvas.getContext("2d");
 const illustration = new Image();
 const landscapes = [
-  ["panorama", {birds: "#405a73cf"}],
+  ["panorama", {birds: "#405a73cf", butterflies: true, blossoms: true}],
   ["christmasVillage", {snow: 31, lights: true}],
-  ["orchardPanorama", {petals: ["#ffe9dfdb", "#f7a9bacc", "#fff4e8d9"]}],
-  ["riverPanorama", {clouds: true, petals: ["#fff3c996", "#e7f2c5a1"]}],
+  ["orchardPanorama", {blossoms: true, butterflies: true, petals: ["#ffe9dfdb", "#f7a9bacc", "#fff4e8d9"]}],
+  ["riverPanorama", {clouds: true, butterflies: true, petals: ["#fff3c996", "#e7f2c5a1"]}],
   ["mountainPanorama", {birds: "#43546ad1", fog: true}],
   ["christmasForest", {snow: 40, fog: true}],
   ["coastPanorama", {birds: "#fff8deeb", clouds: true}],
@@ -265,11 +281,7 @@ illustration.addEventListener("load", () => {
 const storageKey = "aventuras-burrito-record-infinito";
 const floor = 278;
 const speed = 230;
-const maxSpeedDistance = 30000;
-
-function speedMultiplier() {
-  return 1 + 2 * Math.min(1, Math.max(0, (furthest - 65) / maxSpeedDistance));
-}
+const runPace = 1.5;
 function readRecord(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -501,8 +513,47 @@ function playSound(kind) {
   tone(time + .046, .105, 1340, 1305, .033);
 }
 
+// Melodía original de ocho compases, con pausas y acompañamiento arpegiado.
+const backgroundTune = [
+  [[48,55,60,64], [72,0,76,79,0,76,74,0]],
+  [[45,52,57,60], [72,0,69,72,76,0,74,0]],
+  [[41,48,53,57], [69,0,72,77,0,76,72,0]],
+  [[43,50,55,59], [71,0,74,79,76,0,74,0]],
+  [[48,55,60,64], [76,0,79,84,0,79,76,0]],
+  [[45,52,57,60], [72,0,76,81,79,0,76,0]],
+  [[41,48,53,57], [77,0,76,72,69,0,72,0]],
+  [[43,50,55,59], [74,0,71,74,72,0,0,0]]
+];
+const musicStep = .375;
+let musicCursor = 0;
+let nextMusicNote = 0;
+const noteHz = note => 440 * 2 ** ((note - 69) / 12);
+
+function scheduleMusic() {
+  if (sound?.state !== "running" || document.hidden) return;
+  const now = sound.currentTime;
+  if (nextMusicNote < now - musicStep) nextMusicNote = now + .06;
+  while (nextMusicNote < now + .11) {
+    const beat = musicCursor % 8;
+    const [chord, melody] = backgroundTune[Math.floor(musicCursor / 8)];
+    if (beat % 2 === 0) {
+      const bass = noteHz(chord[beat / 2]);
+      tone(nextMusicNote, .61, bass, bass, .012);
+    }
+    const note = melody[beat];
+    if (note) {
+      const pitch = noteHz(note);
+      tone(nextMusicNote, .52, pitch, pitch, .017);
+    }
+    musicCursor = (musicCursor + 1) % (backgroundTune.length * 8);
+    nextMusicNote += musicStep;
+  }
+}
+
 function start() {
   enableSound();
+  musicCursor = 0;
+  nextMusicNote = (sound?.currentTime ?? 0) + .08;
   selectedRunner = runners[document.querySelector('input[name="runner"]:checked').value];
   reset();
   state = "playing";
@@ -645,7 +696,7 @@ function moveBoar(enemy, pace) {
   }
 }
 
-function step(dt, pace = speedMultiplier()) {
+function step(dt, pace = runPace) {
   const motionDt = dt * pace;
   elapsed += dt;
   player.immune -= dt;
@@ -786,7 +837,8 @@ function drawBirds(time, color) {
   for (let bird=0; bird<5; bird++) {
     const x = floatingX(bird * 25 + 150, 21, time);
     const y = vh * .19 + Math.abs(bird - 2) * 7 + Math.sin(time * 1.4 + bird) * 5;
-    const flap = Math.sin(time * 10 + bird * .8);
+    const flight = time * 1.05 + bird * .32;
+    const flap = Math.sin(time * 11 + bird * .8) * (.2 + .8 * Math.max(0, Math.sin(flight)));
     ctx.beginPath();
     ctx.moveTo(x-3,y);
     ctx.quadraticCurveTo(x-9,y-7*flap,x-13,y-8*flap+1);
@@ -800,9 +852,40 @@ function drawBirds(time, color) {
   }
 }
 
+function drawBlossoms(time, pink) {
+  for (let i=0; i<7; i++) {
+    const twist = time * (1.3 + i * .12) + i * 2.4;
+    const x = floatingX(i * 83 + Math.sin(twist) * 13, -25 - i, time);
+    const y = vh * (.26 + ((i * .23 + time * .082) % .51));
+    const turn = Math.cos(twist);
+    const paint = pink ? "#ffd2dfd9" : "#fffbecd9";
+    for (let petal=0; petal<5; petal++) {
+      const angle = twist + petal * Math.PI * .4;
+      ellipse(x + Math.cos(angle) * 2.7 * turn, y + Math.sin(angle) * 2.7,
+        2.25, 1.25, paint, angle);
+    }
+    ellipse(x,y,1.3,1.3,pink ? "#e77b9c" : "#eab84d");
+  }
+}
+
+function drawButterflies(time) {
+  for (let i=0; i<4; i++) {
+    const flutter = Math.abs(Math.sin(time * 18 + i * 1.7));
+    const x = floatingX(95 + i * 129 + Math.sin(time * 1.8 + i) * 23, i % 2 ? 11 : -13, time);
+    const y = vh * .56 + Math.sin(time * 1.15 + i * 2.1) * 21 - i * 12;
+    const wing = 1.2 + flutter * 2.6;
+    const color = i % 2 ? "#f5b95bd9" : "#9de9eddd";
+    ellipse(x-wing*.7,y,wing,2,color,-.45);
+    ellipse(x+wing*.7,y,wing,2,color,.45);
+    ellipse(x,y,1,2.4,"#65506a");
+  }
+}
+
 function drawAmbience(scene) {
   const time = Math.floor(elapsed * 30) / 30;
-  const {birds, petals, clouds, fog, rain, glints, snow, lights} = landscapes[scene].weather;
+  const {birds, petals, clouds, fog, rain, glints, snow, lights, blossoms, butterflies} = landscapes[scene].weather;
+  if (blossoms) drawBlossoms(time, Boolean(petals));
+  if (butterflies) drawButterflies(time);
   if (snow) {
     for (let i=0; i<snow; i++) {
       const near = i % 4 === 0;
@@ -810,7 +893,21 @@ function drawAmbience(scene) {
       const x = floatingX(i * 83 + flurry * (near ? 19 : 9), near ? -13 : -6, time);
       const y = vh * ((i * .127 + time * (near ? .16 : .078)) % 1);
       const size = near ? 2 : 1 + (i % 3) * .22;
-      ellipse(x,y,size,size*.84,near ? "#fff8e4ba" : "#eef6ffc8");
+      if (near && i % 8 === 0) {
+        ctx.strokeStyle = "#fff8e4d0";
+        ctx.lineWidth = .65;
+        ctx.beginPath();
+        for (let arm=0; arm<3; arm++) {
+          const angle = time * .8 + arm * Math.PI / 3;
+          const dx = Math.cos(angle) * 3;
+          const dy = Math.sin(angle) * 3;
+          ctx.moveTo(x-dx,y-dy);
+          ctx.lineTo(x+dx,y+dy);
+        }
+        ctx.stroke();
+      } else {
+        ellipse(x,y,size,size*.84,near ? "#fff8e4ba" : "#eef6ffc8");
+      }
     }
   }
   if (lights) {
@@ -846,7 +943,7 @@ function drawAmbience(scene) {
     ctx.lineWidth = .85;
     ctx.beginPath();
     for (let i=0; i<34; i++) {
-      const x = floatingX(i * 47 + 67, -33, time);
+      const x = floatingX(i * 47 + 67, -33, time) + Math.sin(time * 1.5) * 13;
       const y = vh * ((i * .173 + time * .62) % 1);
       const length = 6 + i % 6;
       ctx.moveTo(x,y);
@@ -1512,12 +1609,90 @@ function drawCoinFood(x, y) {
   ctx.drawImage(icon, x - 9.5, y - 9, 18, 18);
 }
 
+function drawSmilingFlower(x, y, seed, wind) {
+  const sway = Math.sin(wind + seed) * 3.5;
+  const height = 10 + seed % 9;
+  const crownX = x + sway, crownY = y - height;
+  ctx.strokeStyle = "#48793a";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.quadraticCurveTo(x,y-height*.6,crownX,crownY);
+  ctx.stroke();
+  ellipse(x-2,y-5,3.8,1.35,"#719640",.48);
+  ellipse(x+2,y-7,3.5,1.25,"#82a745",-.57);
+  const color = ["#fff4cf","#ffabbd","#d4b8ff"][seed % 3];
+  for (let petal=0; petal<5; petal++) {
+    const angle = petal * Math.PI * .4 + sway * .07;
+    ellipse(crownX+Math.cos(angle)*4,crownY+Math.sin(angle)*4,3.2,2.1,color,angle);
+  }
+  ellipse(crownX,crownY,3.9,3.6,"#f8c64b");
+  ellipse(crownX-1.3,crownY-.7,.45,.6,"#674030");
+  ellipse(crownX+1.3,crownY-.7,.45,.6,"#674030");
+  ctx.strokeStyle = "#8b5531";
+  ctx.lineWidth = .65;
+  ctx.beginPath();
+  ctx.moveTo(crownX-1.25,crownY+.65);
+  ctx.quadraticCurveTo(crownX,crownY+2.35,crownX+1.25,crownY+.65);
+  ctx.stroke();
+}
+
+function drawFountain(x, y, time) {
+  ellipse(x,y,25,4,"#352c215e");
+  rect(x-4,y-15,8,13,"#96846d");
+  ellipse(x,y-2,12,2.6,"#c3ab8b");
+  ellipse(x,y-12,22,6,"#8d7e71");
+  ellipse(x,y-15,22,4.7,"#d1c3ac");
+  ellipse(x,y-15,17,2.7,"#65bec0");
+  rect(x-2,y-26,4,10,"#d4c8b3");
+  ellipse(x,y-26,4.8,1.8,"#e3d8c6");
+  for (let i=0; i<10; i++) {
+    const phase = (time * 1.55 + i * .193) % 1;
+    const side = i % 2 ? 1 : -1;
+    const height = 7 + (i % 3) * 2;
+    const px = x + side * phase * (10 + i % 4);
+    const py = y - 26 + 11 * phase - height * Math.sin(Math.PI * phase);
+    ellipse(px,py,1,1.55,"#a3edf1d9",side * .4);
+  }
+}
+
+function drawGroundProps() {
+  const time = Math.floor(elapsed * 30) / 30;
+  const stride = 96;
+  for (const [a,b,y] of ground) {
+    if (b < camera - 32 || a > camera + vw + 32) continue;
+    const first = Math.max(a + 24, camera - 50);
+    const end = Math.min(b - 24, camera + vw + 50);
+    for (let cell=Math.ceil(first / stride); cell * stride < end; cell++) {
+      // La posición depende del terreno, de modo que no cambia con la cámara.
+      const hash = Math.imul(cell + 71, 0x9e3779b1) >>> 0;
+      const x = cell * stride + (hash % 35) - 17;
+      if (x < a+25 || x > b-25 || hash % 9 === 0) continue;
+      if (hash % 23 === 0 && b-a >= 310 && x > a+70 && x < b-70 &&
+          !surpriseBoxes.some(box => !box.broken && Math.abs(box.x - x) < 48)) {
+        drawFountain(x,y,time);
+      } else if (hash % 4 === 0) {
+        const sway = Math.sin(time * 2.2 + cell) * 2;
+        for (let leaf=-2; leaf<=2; leaf++) {
+          const tip = x + leaf * 5 + sway;
+          polygon([[x,y],[tip-3,y-9+Math.abs(leaf)],[tip,y-14+Math.abs(leaf)*2],[tip+2,y-7]], 
+            leaf % 2 ? "#72984b" : "#50824a");
+        }
+      } else {
+        drawSmilingFlower(x,y,hash % 97,time * 2.2);
+        if (hash % 5 === 0) drawSmilingFlower(x+13,y,hash % 53,time * 2.2+.65);
+      }
+    }
+  }
+}
+
 function draw() {
   camera = Math.max(0, player.x - Math.min(vw * .27, 170));
   drawScenery();
   ctx.save();
   ctx.translate(-camera,top);
   drawTerrain();
+  drawGroundProps();
   for (const box of surpriseBoxes) {
     if (!box.broken && box.x >= camera-18 && box.x <= camera+vw+18) drawSurpriseBox(box);
   }
@@ -1565,10 +1740,13 @@ function frame(now) {
   requestAnimationFrame(frame);
   if (state === "start" || (state === "end" && !particles.length)) return;
   if (state === "playing") {
-    const pace = speedMultiplier();
+    const pace = runPace;
     const slices = Math.max(1, Math.ceil(dt * pace * 60));
     for (let i=0; i<slices && state === "playing"; i++) step(dt / slices, pace);
-    if (state === "playing") updateHud();
+    if (state === "playing") {
+      updateHud();
+      scheduleMusic();
+    }
   }
   for (const p of particles) {
     p.life -= dt;
@@ -1591,7 +1769,13 @@ window.addEventListener("keydown", event => {
   event.preventDefault();
   if (!event.repeat) jump();
 });
-window.addEventListener("resize", resize);
+if (typeof ResizeObserver === "function") {
+  const viewportObserver = new ResizeObserver(resize);
+  viewportObserver.observe(canvas);
+} else {
+  window.addEventListener("resize", resize);
+}
+window.screen?.orientation?.addEventListener?.("change", resize);
 byId("play").addEventListener("click", start);
 byId("retry").addEventListener("click", start);
 byId("menu").addEventListener("click", () => {
