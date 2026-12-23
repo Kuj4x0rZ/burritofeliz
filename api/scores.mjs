@@ -20,8 +20,18 @@ async function readScores(headers) {
   return {entries: JSON.parse(new TextDecoder().decode(bytes)), sha: file.sha};
 }
 
+function bestScoresByName(entries) {
+  const best = new Map();
+  for (const entry of entries) {
+    const key = entry.name.normalize("NFC").trim().replace(/\s+/gu, " ").toLowerCase();
+    const previous = best.get(key);
+    if (!previous || entry.score > previous.score) best.set(key, entry);
+  }
+  return [...best.values()].sort((a, b) => b.score - a.score).slice(0, MAX_SCORES);
+}
+
 function publicScores(entries) {
-  return entries.map(({name, score}) => ({name, score}));
+  return bestScoresByName(entries).map(({name, score}) => ({name, score}));
 }
 
 export const config = { runtime: "edge" };
@@ -75,9 +85,7 @@ export default async function handler(request) {
       for (let attempt = 0; attempt < 4; attempt++) {
         const {entries, sha} = await readScores(headers);
         if (entries.some(entry => entry.id === id)) return reply(publicScores(entries));
-        const next = [...entries, {id, name, score}]
-          .sort((a, b) => b.score - a.score)
-          .slice(0, MAX_SCORES);
+        const next = bestScoresByName([...entries, {id, name, score}]);
         if (!next.some(entry => entry.id === id)) return reply(publicScores(entries));
         const bytes = new TextEncoder().encode(JSON.stringify(next, null, 2) + "\n");
         const response = await fetch(FILE, {
